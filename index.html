@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14-Day Weather</title>
+<style>
+  :root{--bg:#0b0b10;--fg:#eee;--mut:#9aa3ad;--card:#161823}
+  html,body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,Arial}
+  header{padding:12px;display:flex;gap:8px;align-items:center;position:sticky;top:0;background:linear-gradient(var(--bg),#0b0b1000)}
+  input,button{border:0;border-radius:12px;padding:12px}
+  input{flex:1;background:#222634;color:var(--fg)}
+  button{background:#2d6cff;color:#fff}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px}
+  .card{background:var(--card);border-radius:16px;padding:12px}
+  .big{font-size:22px;font-weight:700}
+  .mut{color:var(--mut);font-size:12px}
+  .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+</style>
+<header>
+  <input id="q" placeholder="Search city... (e.g., Bogotá)" />
+  <button id="go">Go</button>
+  <button id="gps">Use GPS</button>
+</header>
+<main id="grid"></main>
+<script>
+const grid = document.getElementById('grid');
+const q = document.getElementById('q');
+
+const WMO = {0:"☀️",1:"🌤️",2:"⛅",3:"☁️",45:"🌫️",48:"🌫️",
+ 51:"🌦️",53:"🌦️",55:"🌧️",56:"🌧️",57:"🌧️",61:"🌧️",63:"🌧️",65:"🌧️",
+ 66:"🌧️",67:"🌧️",71:"❄️",73:"❄️",75:"❄️",77:"🌨️",80:"🌦️",81:"🌧️",82:"🌧️",
+ 85:"🌨️",86:"🌨️",95:"⛈️",96:"⛈️",99:"⛈️"};
+
+const dateFmt = (iso) => {
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'});
+};
+
+async function geocode(city){
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`;
+  const r = await fetch(url); const j = await r.json();
+  if(!j.results || !j.results.length) throw new Error('City not found');
+  const {latitude, longitude, name, country_code} = j.results[0];
+  return {lat:latitude, lon:longitude, label:`${name}, ${country_code}`};
+}
+
+async function forecast(lat, lon){
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`+
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode`+
+    `&forecast_days=14&timezone=auto`;
+  const r = await fetch(url); return r.json();
+}
+
+function render(label, data){
+  const d = data.daily;
+  grid.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'card row';
+  head.innerHTML = `<div><div class="mut">Forecast</div><div class="big">${label}</div></div>
+                    <div class="mut">${data.timezone}</div>`;
+  grid.append(head);
+  for(let i=0;i<d.time.length;i++){
+    const el = document.createElement('div'); el.className='card';
+    const icon = WMO[d.weathercode[i]]||'⛅';
+    el.innerHTML = `
+      <div class="row"><div>${dateFmt(d.time[i])}</div><div style="font-size:24px">${icon}</div></div>
+      <div class="row"><div class="mut">High</div><div class="big">${Math.round(d.temperature_2m_max[i])}°</div></div>
+      <div class="row"><div class="mut">Low</div><div class="big">${Math.round(d.temperature_2m_min[i])}°</div></div>
+      <div class="row"><div class="mut">Precip</div><div>${Math.round(d.precipitation_sum[i]||0)} mm</div></div>
+    `;
+    grid.append(el);
+  }
+}
+
+async function loadByCity(){
+  try{
+    const {lat,lon,label} = await geocode(q.value.trim());
+    const f = await forecast(lat,lon);
+    render(label, f);
+  }catch(e){ alert(e.message||'Search failed'); }
+}
+
+async function loadByGPS(){
+  if(!navigator.geolocation){ alert('Geolocation unavailable'); return; }
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const {latitude:lat, longitude:lon} = pos.coords;
+    const f = await forecast(lat,lon);
+    render('Your location', f);
+  }, ()=>alert('Location permission denied'));
+}
+
+document.getElementById('go').onclick = loadByCity;
+document.getElementById('gps').onclick = loadByGPS;
+
+// try GPS first, silently
+setTimeout(()=>{ if ('geolocation' in navigator) loadByGPS(); }, 200);
+</script>
+</html>
